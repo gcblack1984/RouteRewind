@@ -17,7 +17,7 @@ di <b>Giovanni Ciccarese</b>
 
 ## Scarica
 
-- **Microsoft Store**: [RouteRewind](https://apps.microsoft.com/detail/9P41JC57SPDS) (disponibile dopo la certificazione).
+- **Microsoft Store**: [RouteRewind](https://apps.microsoft.com/detail/9P41JC57SPDS).
 - **GitHub**: l'ultima versione per Windows è nella pagina [Releases](../../releases/latest): scarica lo zip, estrailo e avvia `RouteRewind.exe`.
 
 ## Funzioni
