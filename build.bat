@@ -14,6 +14,7 @@ curl -L -o web\lib\protomaps-leaflet.js https://unpkg.com/protomaps-leaflet@5.1.
 for %%f in (layers.png layers-2x.png marker-icon.png marker-icon-2x.png marker-shadow.png) do curl -L -o web\leaflet\images\%%f https://unpkg.com/leaflet@1.9.4/dist/images/%%f
 
 pyinstaller RouteRewind.spec --noconfirm --clean || goto :err
+if exist Guida_RouteRewind.pdf copy /y Guida_RouteRewind.pdf dist\RouteRewind\ >nul
 echo.
 echo Fatto: dist\RouteRewind\RouteRewind.exe
 goto :eof

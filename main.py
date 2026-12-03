@@ -2,7 +2,7 @@
 import os
 import sys
 
-from PySide6.QtCore import QCoreApplication, QElapsedTimer, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QElapsedTimer, QLibraryInfo, QLocale, Qt, QTimer, QTranslator
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -98,6 +98,14 @@ def main():
     app.setOrganizationName(AUTHOR)
     app.setWindowIcon(QIcon(resource_path("assets", "icon.ico")))
     app.setStyle("Fusion")
+    # pulsanti standard di Qt in italiano (Annulla, Sì, No...)
+    QLocale.setDefault(QLocale(QLocale.Italian, QLocale.Italy))
+    app._translators = []
+    for name in ("qtbase_it", "qt_it"):
+        tr = QTranslator(app)
+        if tr.load(name, QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(tr)
+            app._translators.append(tr)
 
     from splash import SplashScreen
     splash = SplashScreen()

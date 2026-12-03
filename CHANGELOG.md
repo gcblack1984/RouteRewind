@@ -1,5 +1,11 @@
 # Novità
 
+## 1.0.2 — 2026-12-03
+- Guida all'uso in PDF (Guida_RouteRewind.pdf), apribile dal pulsante Guida o con F1.
+- Pulsanti standard delle finestre in italiano (Annulla, Sì, No).
+- Durante il trascinamento di un file il riquadro iniziale non si sovrappone più al messaggio.
+- Schermata di avvio: il disegno del percorso non copre più la barra di caricamento.
+
 ## 1.0.1 — 2026-11-20
 - Mappa stradale CARTO con chiave di accesso (prima compariva la scritta "API KEY REQUIRED").
 - Nuovo menu Impostazioni → Chiave mappe online.

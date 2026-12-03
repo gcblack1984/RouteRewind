@@ -46,7 +46,7 @@ class SplashScreen(QWidget):
 
         # percorso stilizzato
         p.setClipPath(path)
-        pts = [QPointF(330, 300), QPointF(380, 250), QPointF(360, 200), QPointF(430, 170),
+        pts = [QPointF(340, 245), QPointF(385, 210), QPointF(370, 175), QPointF(430, 150),
                QPointF(470, 110), QPointF(540, 95)]
         route = QPainterPath(pts[0])
         for a, b in zip(pts[1::2], pts[2::2]):

@@ -30,6 +30,7 @@ di <b>Giovanni Ciccarese</b>
 - **Mappe offline**: salva l'area del percorso (mappa OpenStreetMap di Protomaps) o importa file `.pmtiles`. Senza connessione l'app passa da sola alla mappa offline; le mappe viste online restano in cache fino a 512 MB.
 - **Report** HTML interattivo e PDF, per l'intero percorso o dal punto attuale.
 - Splash all'avvio, nome dell'autore su splash, barra del titolo e finestra Informazioni.
+- Guida all'uso in PDF: [Guida_RouteRewind.pdf](Guida_RouteRewind.pdf), apribile anche dal programma (Guida, F1).
 
 ## Avvio da sorgente
 

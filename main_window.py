@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 from bisect import bisect_right
 from datetime import datetime, timedelta
@@ -284,8 +285,10 @@ class MainWindow(QMainWindow):
         self.act_pdf = QAction(st.standardIcon(QStyle.SP_DialogSaveButton), "Report PDF…", self)
         self.act_pdf.setShortcut("Ctrl+P")
         self.act_pdf.triggered.connect(self.make_pdf)
+        self.act_guide = QAction(st.standardIcon(QStyle.SP_DialogHelpButton), "Guida", self)
+        self.act_guide.setShortcut("F1")
+        self.act_guide.triggered.connect(self.open_guide)
         self.act_info = QAction(st.standardIcon(QStyle.SP_MessageBoxInformation), "Informazioni", self)
-        self.act_info.setShortcut("F1")
         self.act_info.triggered.connect(self.show_info)
         self.act_off_save = QAction("Salva offline l'area del percorso…", self)
         self.act_off_save.triggered.connect(lambda: self.offline.download_route_area(self.result))
@@ -315,6 +318,7 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
+        tb.addAction(self.act_guide)
         tb.addAction(self.act_info)
         self.addToolBar(tb)
 
@@ -335,6 +339,7 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu("&Visualizza")
         m.addAction(self.dock.toggleViewAction())
         m = self.menuBar().addMenu("&?")
+        m.addAction(self.act_guide)
         m.addAction(self.act_info)
 
         for key, fn in ((Qt.Key_Space, self.toggle_play), (Qt.Key_Home, lambda: self.seek(0)),
@@ -711,6 +716,16 @@ class MainWindow(QMainWindow):
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     # ----------------------------------------------------------------- info
+    def open_guide(self):
+        name = "Guida_RouteRewind.pdf"
+        base = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+        for p in (os.path.join(base, name), resource_path(name)):
+            if os.path.isfile(p):
+                QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+                return
+        QMessageBox.information(self, APP_NAME, f"La guida non è stata trovata.\n\nIl file {name} deve trovarsi "
+                                "nella stessa cartella di RouteRewind.exe.")
+
     def show_info(self):
         exts = ", ".join(e.lstrip(".").upper() for e in SUPPORTED_EXTENSIONS)
         QMessageBox.about(self, f"Informazioni su {APP_NAME}", f"""

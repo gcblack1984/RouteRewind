@@ -210,7 +210,10 @@ window.setPosition = function (f) {
 
 window.setFollow = v => { follow = !!v; };
 window.fitAll = () => { if (ll.length) map.fitBounds(L.latLngBounds(ll).pad(0.12)); };
-window.showDrop = v => { document.getElementById('drop').style.display = v ? 'flex' : 'none'; };
+window.showDrop = v => {
+  document.getElementById('drop').style.display = v ? 'flex' : 'none';
+  document.getElementById('empty').style.visibility = v ? 'hidden' : 'visible';
+};
 </script>
 </body>
 </html>
