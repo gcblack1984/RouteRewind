@@ -14,8 +14,19 @@ LEAFLET_JS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
 
 
 def build_report_html(result, start: int = 0, end: int | None = None, title: str | None = None,
-                      carto_key: str = "") -> str:
+                      carto_key: str = "", stop_minutes: float = 5, stop_radius: float = 100) -> str:
+    from analysis import find_stops, fmt_minutes
     pts = result.points[start:(end + 1) if end is not None else None]
+    stops = find_stops(pts, stop_minutes, stop_radius) if all(p.time for p in pts) else []
+    period = getattr(result, "period_label", "")
+    sdata = [{"lat": s.lat, "lon": s.lon, "k": k + 1,
+              "txt": f"Sosta {k + 1}: {fmt_minutes(s.minutes)}<br>{s.arrive:%d/%m/%Y %H:%M} – {s.leave:%H:%M}"}
+             for k, s in enumerate(stops)]
+    stop_rows = "".join(
+        f"<tr><td>{k + 1}</td><td>{fmt_dt(s.arrive)}</td><td>{fmt_dt(s.leave)}</td><td>{fmt_minutes(s.minutes)}</td>"
+        f"<td>{s.lat:.6f}, {s.lon:.6f}</td><td><a href='https://www.google.com/maps?q={s.lat:.6f},{s.lon:.6f}' "
+        f"target='_blank'>apri</a></td></tr>" for k, s in enumerate(stops))
+    in_stop = {start + i for s in stops for i in range(s.first, s.last + 1)}
     st = compute_stats(pts)
     src = os.path.basename(result.source)
     title = title or f"Report percorso — {src}"
@@ -26,7 +37,7 @@ def build_report_html(result, start: int = 0, end: int | None = None, title: str
     for i, p in enumerate(pts):
         v = st.seg_kmh[i]
         rows.append(
-            "<tr>"
+            ("<tr class='stop'>" if start + i in in_stop else "<tr>") +
             f"<td>{start + i + 1}</td><td>{fmt_dt(p.time)}</td>"
             f"<td>{p.lat:.6f}</td><td>{p.lon:.6f}</td>"
             f"<td>{fmt_dist(st.seg_dist[i]) if i else '—'}</td>"
@@ -44,12 +55,13 @@ def build_report_html(result, start: int = 0, end: int | None = None, title: str
         ("Distanza", fmt_dist(st.distance_m)),
         ("Velocità media", f"{st.avg_kmh:.1f} km/h" if st.avg_kmh else "—"),
         ("Velocità max tra punti", f"{st.max_kmh:.1f} km/h" if st.max_kmh else "—"),
+        (f"Soste oltre {stop_minutes:g} min", str(len(stops))),
     ]
     cards_html = "".join(f"<div class='card'><span>{k}</span><b>{html.escape(v)}</b></div>" for k, v in cards)
     warn_html = "".join(f"<li>{html.escape(w)}</li>" for w in result.warnings)
-    range_note = ""
+    range_note = f"<p class='note'>Periodo: {html.escape(period)}.</p>" if period else ""
     if start > 0 or (end is not None and end < len(result.points) - 1):
-        range_note = f"<p class='note'>Intervallo: punti {start + 1}–{start + len(pts)} di {len(result.points)}.</p>"
+        range_note += f"<p class='note'>Intervallo: punti {start + 1}–{start + len(pts)} di {len(result.points)}.</p>"
 
     return f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
@@ -75,6 +87,9 @@ def build_report_html(result, start: int = 0, end: int | None = None, title: str
  th, td {{ border-bottom:1px solid var(--line); padding:5px 8px; text-align:left; white-space:nowrap; }}
  th {{ background:#f1f5f9; position:sticky; top:0; }}
  tr:hover td {{ background:#eff6ff; }}
+ tr.stop td {{ background:#fee2e2; }}
+ .stopicon div {{ width:22px; height:22px; border-radius:50%; background:#dc2626; color:#fff; font:bold 11px sans-serif;
+   display:flex; align-items:center; justify-content:center; border:2px solid #fff; box-shadow:0 1px 4px #0008; }}
  .note, .warn {{ font-size:13px; color:var(--mut); }}
  footer {{ text-align:center; font-size:12px; color:var(--mut); padding:16px; }}
  @media print {{
@@ -94,6 +109,7 @@ def build_report_html(result, start: int = 0, end: int | None = None, title: str
  <div class="cards">{cards_html}</div>
  <div id="map"></div>
  {f"<h2>Avvisi</h2><ul class='warn'>{warn_html}</ul>" if warn_html else ""}
+ {f"<h2>Soste oltre {stop_minutes:g} minuti</h2><table class='stops'><thead><tr><th>#</th><th>Arrivo</th><th>Partenza</th><th>Durata</th><th>Posizione</th><th>Mappa</th></tr></thead><tbody>{stop_rows}</tbody></table>" if stops else ""}
  <h2>Cronologia dei punti</h2>
  <table><thead><tr><th>#</th><th>Data e ora</th><th>Latitudine</th><th>Longitudine</th>
  <th>Dal precedente</th><th>Progressiva</th><th>km/h</th><th>Mappa</th></tr></thead>
@@ -104,6 +120,7 @@ def build_report_html(result, start: int = 0, end: int | None = None, title: str
 <script>
 window.reportReady = false;
 const P = {json.dumps(data)};
+const S = {json.dumps(sdata)};
 (function () {{
   if (typeof L === 'undefined') {{
     document.getElementById('map').innerHTML = '<p style="padding:20px">Mappa non disponibile: serve una connessione a Internet.</p>';
@@ -132,14 +149,16 @@ const P = {json.dumps(data)};
   const pin = c => L.divIcon({{ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
     html: `<div style="width:22px;height:22px;border-radius:50%;background:${{c}};border:3px solid #fff;box-shadow:0 1px 4px #0008"></div>` }});
   L.marker(ll[0], {{ icon: pin('#16a34a') }}).bindTooltip('Partenza: ' + P[0].t).addTo(map);
-  L.marker(ll[n - 1], {{ icon: pin('#dc2626') }}).bindTooltip('Arrivo: ' + P[n - 1].t).addTo(map);
+  L.marker(ll[n - 1], {{ icon: pin('#0f172a') }}).bindTooltip('Arrivo: ' + P[n - 1].t).addTo(map);
+  S.forEach(s => L.marker([s.lat, s.lon], {{ icon: L.divIcon({{ className: 'stopicon', iconSize: [26, 26],
+      iconAnchor: [13, 13], html: `<div>${{s.k}}</div>` }}), zIndexOffset: 500 }}).bindTooltip(s.txt).addTo(map));
   map.fitBounds(L.latLngBounds(ll).pad(0.1));
 }})();
 </script>
 </body></html>"""
 
 
-def save_report(result, path: str, start: int = 0, end: int | None = None, carto_key: str = "") -> str:
+def save_report(result, path: str, start: int = 0, end: int | None = None, carto_key: str = "", **kw) -> str:
     with open(path, "w", encoding="utf-8") as f:
-        f.write(build_report_html(result, start, end, carto_key=carto_key))
+        f.write(build_report_html(result, start, end, carto_key=carto_key, **kw))
     return path

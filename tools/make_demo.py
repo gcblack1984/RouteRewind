@@ -46,12 +46,35 @@ def km(a, b):
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def build_points():
-    random.seed(7)
-    pts, t = [], START
-    for i, (lat, lon, name, stop) in enumerate(WAYPOINTS):
+# Secondo giorno (per provare la scelta del periodo): mattina da Ostuni a Brindisi,
+# sera da Brindisi a Mesagne e ritorno.
+DAY2_MORNING = [
+    (40.7290, 17.5775, "Ostuni, partenza", 0),
+    (40.6990, 17.5480, "", 0),
+    (40.6470, 17.5170, "Ceglie Messapica", 25),
+    (40.5900, 17.5500, "", 0),
+    (40.5310, 17.5850, "Francavilla Fontana", 40),
+    (40.5530, 17.7180, "Latiano", 15),
+    (40.5580, 17.8060, "Mesagne", 0),
+    (40.6000, 17.8800, "", 0),
+    (40.6327, 17.9418, "Brindisi", 0),
+]
+DAY2_EVENING = [
+    (40.6327, 17.9418, "Brindisi, partenza", 0),
+    (40.6000, 17.8800, "", 0),
+    (40.5580, 17.8060, "Mesagne", 50),
+    (40.6000, 17.8800, "", 0),
+    (40.6327, 17.9418, "Brindisi, arrivo", 0),
+]
+
+
+def build_points(waypoints=None, start=None, seed=7):
+    waypoints = waypoints or WAYPOINTS
+    random.seed(seed)
+    pts, t = [], start or START
+    for i, (lat, lon, name, stop) in enumerate(waypoints):
         if i > 0:
-            a, b = WAYPOINTS[i - 1], WAYPOINTS[i]
+            a, b = waypoints[i - 1], waypoints[i]
             seconds = km(a, b) / SPEED_KMH * 3600
             n = max(1, int(seconds // SAMPLE_S))
             for k in range(1, n):
@@ -104,7 +127,7 @@ def make_pdf(pts):
         Spacer(1, 6 * mm), tb])
 
 
-def make_xlsx(pts):
+def make_xlsx(pts, name="Esempio_gita_Puglia.xlsx"):
     import openpyxl
     from openpyxl.styles import Font, PatternFill
     wb = openpyxl.Workbook()
@@ -120,7 +143,7 @@ def make_xlsx(pts):
         ws.column_dimensions[col].width = w
     for c in ws["A"][1:]:
         c.number_format = "dd/mm/yyyy hh:mm:ss"
-    wb.save(os.path.join(OUT, "Esempio_gita_Puglia.xlsx"))
+    wb.save(os.path.join(OUT, name))
 
 
 if __name__ == "__main__":
@@ -129,3 +152,7 @@ if __name__ == "__main__":
     make_pdf(p)
     make_xlsx(p)
     print(len(p), "punti, da", p[0][2], "a", p[-1][2])
+    two = (p + build_points(DAY2_MORNING, datetime(2026, 11, 15, 9, 0), 8)
+           + build_points(DAY2_EVENING, datetime(2026, 11, 15, 19, 30), 9))
+    make_xlsx(two, "Esempio_due_giorni_Puglia.xlsx")
+    print(len(two), "punti in due giorni")

@@ -26,6 +26,9 @@ di <b>Giovanni Ciccarese</b>
 - **Formati**: PDF, CSV/TSV/TXT, XLSX/XLSM, XLS (con xlrd), DOCX, GPX, KML/KMZ, GeoJSON, JSON (anche Google Takeout), NMEA, HTML.
 - **Riconoscimento automatico** delle colonne (Lat/Latitudine, Lon/Longitudine, Coordinate, Data, Ora, Timestamp…) o ricerca nel testo libero: decimali con punto o virgola, gradi-primi-secondi, N/S/E/W, link Google Maps, date italiane e ISO, epoch, seriali Excel. I punti vengono riordinati per data e ora.
 - **Animazione** con Avvia/Pausa e due modalità di velocità: uniforme (punti al secondo) o tempo reale accelerato (fino a ×86400).
+- **Periodo**: un giorno alla volta e fasce orarie (intera giornata, notte, mattina, pomeriggio, sera) con pulsanti e tasti rapidi, oppure orario personalizzato.
+- **Soste** oltre 5 minuti colorate di rosso sulla mappa, elencate nella scheda Soste e nel report.
+- **Salva analisi** in un file `.rrw` da riaprire senza rileggere il file di partenza.
 - **Cursore sulla cronologia** per scegliere il punto di partenza; clic su un punto della mappa o della tabella per saltarci. Tasti: Spazio, ← →, Home.
 - **Mappe offline**: salva l'area del percorso (mappa OpenStreetMap di Protomaps) o importa file `.pmtiles`. Senza connessione l'app passa da sola alla mappa offline; le mappe viste online restano in cache fino a 512 MB.
 - **Report** HTML interattivo e PDF, per l'intero percorso o dal punto attuale.
@@ -70,6 +73,7 @@ python -m pytest tests
 | `main_window.py` | finestra principale, animazione, report |
 | `parsers.py` | lettura dei formati e ricerca di coordinate e date |
 | `pmtiles_extract.py`, `offline.py`, `offline_ui.py` | mappe offline |
+| `analysis.py` | periodi, soste e file di analisi .rrw |
 | `report.py`, `track.py` | report e statistiche del percorso |
 | `web/map.html` | mappa (Leaflet) |
 | `packaging/` | manifest e immagini per Microsoft Store |

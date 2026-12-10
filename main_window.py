@@ -6,22 +6,25 @@ import os
 import sys
 import tempfile
 from bisect import bisect_right
-from datetime import datetime, timedelta
+from datetime import datetime, time as dtime, timedelta
 
-from PySide6.QtCore import (QAbstractTableModel, QElapsedTimer, QEvent, QMarginsF, QModelIndex,
+from PySide6.QtCore import (QAbstractTableModel, QTime, QElapsedTimer, QEvent, QMarginsF, QModelIndex,
                             QObject, QSettings, Qt, QThread, QTimer, QUrl, Signal, Slot)
-from PySide6.QtGui import (QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout,
+from PySide6.QtGui import (QAction, QBrush, QColor, QDesktopServices, QIcon, QKeySequence, QPageLayout,
                            QPageSize)
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog, QDialogButtonBox,
+                               QFormLayout, QSpinBox, QTabWidget, QTimeEdit, QCheckBox, QComboBox, QDockWidget, QFileDialog,
                                QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMainWindow, QMessageBox,
                                QProgressDialog, QPushButton, QSizePolicy, QSlider, QStyle, QTableView,
                                QToolBar, QVBoxLayout, QWidget)
 
 from app_info import (APP_NAME, APP_TAGLINE, APP_VERSION, AUTHOR, CARTO_KEY, COPYRIGHT, WINDOW_TITLE,
                       resource_path)
+from analysis import (PROJECT_EXT, SEGMENTS, Period, days_of, filter_result, find_stops, fmt_minutes,
+                      load_project, save_project)
 from offline import OfflineLibrary, TileServer
 from offline_ui import OfflineController
 from parsers import SUPPORTED_EXTENSIONS, ParseError, load_track
@@ -71,14 +74,16 @@ class LoaderThread(QThread):
 
 class PointsModel(QAbstractTableModel):
     HEAD = ["#", "Data e ora", "Latitudine", "Longitudine", "km/h"]
+    STOP_BG = QBrush(QColor("#fee2e2"))
 
     def __init__(self):
         super().__init__()
-        self.pts, self.kmh = [], []
+        self.pts, self.kmh, self.in_stop = [], [], {}
 
-    def set_points(self, pts, kmh):
+    def set_points(self, pts, kmh, stops=()):
         self.beginResetModel()
         self.pts, self.kmh = pts, kmh
+        self.in_stop = {i: s for s in stops for i in range(s.first, s.last + 1)}
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -95,8 +100,14 @@ class PointsModel(QAbstractTableModel):
     def data(self, idx, role=Qt.DisplayRole):
         if role == Qt.TextAlignmentRole and idx.column() != 1:
             return int(Qt.AlignRight | Qt.AlignVCenter)
+        if role == Qt.BackgroundRole and idx.row() in self.in_stop:
+            return self.STOP_BG
         if role == Qt.ToolTipRole:
-            return self.pts[idx.row()].label or None
+            s = self.in_stop.get(idx.row())
+            tip = self.pts[idx.row()].label or ""
+            if s:
+                tip = (f"Sosta di {fmt_minutes(s.minutes)} ({s.arrive:%H:%M}–{s.leave:%H:%M})\n" + tip).strip()
+            return tip or None
         if role != Qt.DisplayRole:
             return None
         p, c = self.pts[idx.row()], idx.column()
@@ -112,6 +123,37 @@ class PointsModel(QAbstractTableModel):
         return f"{v:.1f}" if v is not None else "—"
 
 
+class StopsModel(QAbstractTableModel):
+    HEAD = ["#", "Arrivo", "Partenza", "Durata", "Posizione"]
+
+    def __init__(self):
+        super().__init__()
+        self.stops = []
+
+    def set_stops(self, stops):
+        self.beginResetModel()
+        self.stops = list(stops)
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return len(self.stops)
+
+    def columnCount(self, parent=QModelIndex()):
+        return len(self.HEAD)
+
+    def headerData(self, s, o, role=Qt.DisplayRole):
+        if role == Qt.DisplayRole and o == Qt.Horizontal:
+            return self.HEAD[s]
+        return None
+
+    def data(self, idx, role=Qt.DisplayRole):
+        if role != Qt.DisplayRole:
+            return None
+        s, c = self.stops[idx.row()], idx.column()
+        return [idx.row() + 1, f"{s.arrive:%d/%m %H:%M}", f"{s.leave:%d/%m %H:%M}", fmt_minutes(s.minutes),
+                f"{s.lat:.5f}, {s.lon:.5f}"][c]
+
+
 # --------------------------------------------------------------------------- #
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -121,7 +163,11 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.settings = QSettings(AUTHOR, APP_NAME)
 
-        self.result = None
+        self.full = None                   # risultato completo del file
+        self.result = None                 # punti del periodo selezionato
+        self.period = Period()
+        self.stops = []
+        self.project_path = None
         self.stats = None
         self.ts: list[float] = []          # timestamp (s) dei punti
         self.pos = 0.0                     # posizione corrente (indice frazionario)
@@ -220,6 +266,47 @@ class MainWindow(QMainWindow):
         self.lbl_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.lbl_info.setStyleSheet("font-weight:600;")
 
+        # --- periodo da visualizzare
+        self.day_box = QComboBox()
+        self.day_box.setMinimumWidth(170)
+        self.day_box.setToolTip("Giorno da visualizzare (PagSu / PagGiù per cambiare giorno)")
+        self.day_box.currentIndexChanged.connect(self._on_day)
+        self.seg_group = QButtonGroup(self)
+        self.seg_group.setExclusive(True)
+        self.seg_buttons = {}
+        keys = {"giornata": "Alt+G", "notte": "Alt+N", "mattina": "Alt+M", "pomeriggio": "Alt+P", "sera": "Alt+S"}
+        for k, lbl, a, b in SEGMENTS:
+            btn = QPushButton(lbl)
+            btn.setCheckable(True)
+            fine = b.strftime("%H:%M") if b else "24:00"
+            btn.setToolTip(f"{lbl}: dalle {a:%H:%M} alle {fine} ({keys[k]})")
+            btn.setShortcut(keys[k])
+            btn.clicked.connect(lambda _=False, kk=k: self.set_segment(kk))
+            self.seg_group.addButton(btn)
+            self.seg_buttons[k] = btn
+        self.t_from = QTimeEdit()
+        self.t_to = QTimeEdit()
+        for te in (self.t_from, self.t_to):
+            te.setDisplayFormat("HH:mm")
+            te.editingFinished.connect(self._on_custom_time)
+        self.t_from.setToolTip("Inizio della fascia oraria personalizzata")
+        self.t_to.setToolTip("Fine della fascia oraria personalizzata (00:00 = mezzanotte)")
+        self.lbl_period = QLabel("")
+        self.lbl_period.setStyleSheet("color:#64748b;")
+
+        row0 = QHBoxLayout()
+        row0.addWidget(QLabel("Periodo:"))
+        row0.addWidget(self.day_box)
+        for k, *_ in SEGMENTS:
+            row0.addWidget(self.seg_buttons[k])
+        row0.addSpacing(10)
+        row0.addWidget(QLabel("dalle"))
+        row0.addWidget(self.t_from)
+        row0.addWidget(QLabel("alle"))
+        row0.addWidget(self.t_to)
+        row0.addSpacing(10)
+        row0.addWidget(self.lbl_period, 1)
+
         row1 = QHBoxLayout()
         for w in (self.btn_start, self.btn_play, self.btn_stop, self.btn_end):
             row1.addWidget(w)
@@ -244,6 +331,7 @@ class MainWindow(QMainWindow):
         panel.setFrameShape(QFrame.StyledPanel)
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(10, 8, 10, 8)
+        lay.addLayout(row0)
         lay.addLayout(row1)
         lay.addLayout(row2)
         lay.addLayout(row3)
@@ -267,9 +355,20 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.setAlternatingRowColors(True)
         self.table.clicked.connect(lambda idx: self.seek(idx.row()))
+        self.stop_table = QTableView()
+        self.stop_model = StopsModel()
+        self.stop_table.setModel(self.stop_model)
+        self.stop_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.stop_table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.stop_table.verticalHeader().hide()
+        self.stop_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.stop_table.clicked.connect(lambda idx: self.seek(self.stops[idx.row()].first))
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.table, "Punti")
+        self.tabs.addTab(self.stop_table, "Soste")
         dock = QDockWidget("Cronologia dei punti", self)
         dock.setObjectName("dock_points")
-        dock.setWidget(self.table)
+        dock.setWidget(self.tabs)
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
         self.dock = dock
         dock.resize(380, 600)
@@ -282,7 +381,7 @@ class MainWindow(QMainWindow):
         self.act_report = QAction(st.standardIcon(QStyle.SP_FileDialogDetailedView), "Report HTML…", self)
         self.act_report.setShortcut("Ctrl+R")
         self.act_report.triggered.connect(self.make_report)
-        self.act_pdf = QAction(st.standardIcon(QStyle.SP_DialogSaveButton), "Report PDF…", self)
+        self.act_pdf = QAction(st.standardIcon(QStyle.SP_FileIcon), "Report PDF…", self)
         self.act_pdf.setShortcut("Ctrl+P")
         self.act_pdf.triggered.connect(self.make_pdf)
         self.act_guide = QAction(st.standardIcon(QStyle.SP_DialogHelpButton), "Guida", self)
@@ -298,6 +397,21 @@ class MainWindow(QMainWindow):
         self.act_off_manage.triggered.connect(self.offline.manage)
         self.act_off_use = QAction("Passa alla mappa offline", self)
         self.act_off_use.triggered.connect(lambda: self.js("useOffline()"))
+        self.act_save = QAction(st.standardIcon(QStyle.SP_DialogSaveButton), "Salva analisi…", self)
+        self.act_save.setShortcut(QKeySequence.Save)
+        self.act_save.setToolTip("Salva punti, periodo e posizione dell'animazione in un file .rrw da riaprire in seguito")
+        self.act_save.triggered.connect(self.save_analysis)
+        self.act_stops = QAction("Soste…", self)
+        self.act_stops.triggered.connect(self.ask_stop_settings)
+        self.act_all_days = QAction("Tutto il periodo", self)
+        self.act_all_days.setShortcut("Alt+T")
+        self.act_all_days.triggered.connect(lambda: self.day_box.setCurrentIndex(0))
+        self.act_next_day = QAction("Giorno successivo", self)
+        self.act_next_day.setShortcut(QKeySequence(Qt.Key_PageDown))
+        self.act_next_day.triggered.connect(lambda: self.shift_day(1))
+        self.act_prev_day = QAction("Giorno precedente", self)
+        self.act_prev_day.setShortcut(QKeySequence(Qt.Key_PageUp))
+        self.act_prev_day.triggered.connect(lambda: self.shift_day(-1))
         self.act_key = QAction("Chiave mappe online (CARTO)…", self)
         self.act_key.triggered.connect(self.ask_carto_key)
         act_quit = QAction("Esci", self)
@@ -308,7 +422,7 @@ class MainWindow(QMainWindow):
         tb.setObjectName("toolbar")
         tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         tb.setMovable(False)
-        for a in (self.act_open, self.act_report, self.act_pdf):
+        for a in (self.act_open, self.act_save, self.act_report, self.act_pdf):
             tb.addAction(a)
         tb.addSeparator()
         self.act_offline_menu = QAction(st.standardIcon(QStyle.SP_DriveHDIcon), "Mappe offline", self)
@@ -324,6 +438,7 @@ class MainWindow(QMainWindow):
 
         m = self.menuBar().addMenu("&File")
         m.addAction(self.act_open)
+        m.addAction(self.act_save)
         m.addSeparator()
         m.addAction(act_quit)
         m = self.menuBar().addMenu("&Report")
@@ -336,8 +451,13 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_off_use)
         m = self.menuBar().addMenu("&Impostazioni")
         m.addAction(self.act_key)
+        m.addAction(self.act_stops)
         m = self.menuBar().addMenu("&Visualizza")
         m.addAction(self.dock.toggleViewAction())
+        m.addSeparator()
+        for a in (self.act_all_days, self.act_prev_day, self.act_next_day):
+            m.addAction(a)
+            self.addAction(a)
         m = self.menuBar().addMenu("&?")
         m.addAction(self.act_guide)
         m.addAction(self.act_info)
@@ -352,8 +472,11 @@ class MainWindow(QMainWindow):
 
     def _set_enabled(self, on: bool):
         for w in (self.btn_start, self.btn_play, self.btn_stop, self.btn_end, self.timeline,
-                  self.act_report, self.act_pdf, self.btn_fit, self.act_off_save):
+                  self.act_report, self.act_pdf, self.btn_fit, self.act_off_save, self.act_save):
             w.setEnabled(on)
+        timed = bool(self.full and self.full.has_times)
+        for w in (self.day_box, self.t_from, self.t_to, *self.seg_buttons.values()):
+            w.setEnabled(timed)
         self.mode.model().item(1).setEnabled(bool(on and self.result and self.result.has_times))
 
     # ------------------------------------------------------------------ JS
@@ -408,7 +531,7 @@ class MainWindow(QMainWindow):
         exts = " ".join(f"*{e}" for e in SUPPORTED_EXTENSIONS)
         path, _ = QFileDialog.getOpenFileName(
             self, "Apri file con coordinate", self.settings.value("last_dir", ""),
-            f"File supportati ({exts});;Tutti i file (*.*)")
+            f"File supportati (*{PROJECT_EXT} {exts});;Analisi RouteRewind (*{PROJECT_EXT});;Tutti i file (*.*)")
         if path:
             self.load_file(path)
 
@@ -417,6 +540,14 @@ class MainWindow(QMainWindow):
             return
         self.pause()
         self.settings.setValue("last_dir", os.path.dirname(path))
+        if path.lower().endswith(PROJECT_EXT):
+            try:
+                result, state = load_project(path)
+            except ValueError as e:
+                QMessageBox.warning(self, APP_NAME, f"Non è stato possibile aprire l'analisi.\n\n{e}")
+                return
+            self._on_loaded(result, state)
+            return
         self.progress = QProgressDialog(f"Lettura di {os.path.basename(path)}…", "Annulla", 0, 0, self)
         self.progress.setCancelButton(None)
         self.progress.setWindowTitle(APP_NAME)
@@ -437,34 +568,218 @@ class MainWindow(QMainWindow):
         self.progress.close()
         QMessageBox.warning(self, APP_NAME, f"Non è stato possibile caricare il file.\n\n{msg}")
 
-    def _on_loaded(self, result):
-        self.progress.close()
-        self.result = result
-        pts = result.points
+    def _on_loaded(self, result, state=None):
+        if getattr(self, "progress", None):
+            self.progress.close()
+        state = state or {}
+        self.full = result
+        self.project_path = getattr(result, "project_path", None)
+        self.period = Period.from_dict(state.get("period"))
+        days = days_of(result.points) if result.has_times else []
+        if self.period.day and self.period.day not in days:
+            self.period = Period()
+        self.day_box.blockSignals(True)
+        self.day_box.clear()
+        self.day_box.addItem(f"Tutti i giorni ({len(days)})" if len(days) != 1 else "Tutto il periodo", None)
+        for d in days:
+            wd = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"][d.weekday()]
+            self.day_box.addItem(f"{wd} {d:%d/%m/%Y}", d)
+        self.day_box.setCurrentIndex(days.index(self.period.day) + 1 if self.period.day else 0)
+        self.day_box.blockSignals(False)
+        if "mode" in state and result.has_times:
+            self.mode.setCurrentIndex(int(state["mode"]))
+        if "speed" in state:
+            self.speed.setValue(int(state["speed"]))
+        if "follow" in state:
+            self.chk_follow.setChecked(bool(state["follow"]))
+        self._show_period(keep_pos=state.get("pos"))
+        if not self.project_path and result.warnings:
+            QMessageBox.information(self, APP_NAME, "File caricato con alcune note:\n\n• " +
+                                    "\n• ".join(result.warnings))
+
+    # --------------------------------------------------------------- periodo
+    def _sync_period_widgets(self):
+        p = self.period
+        self.seg_group.setExclusive(False)
+        for k, b in self.seg_buttons.items():
+            b.setChecked(bool(p.day) and p.segment == k)
+        self.seg_group.setExclusive(True)
+        for te, t in ((self.t_from, p.start), (self.t_to, p.end)):
+            te.blockSignals(True)
+            te.setTime(QTime(t.hour, t.minute) if t else QTime(0, 0))
+            te.blockSignals(False)
+
+    def _show_period(self, keep_pos=None):
+        """Applica il periodo scelto: ridisegna percorso, soste, elenco e cursore."""
+        self.pause()
+        res = filter_result(self.full, self.period)
+        if not res.points:
+            QMessageBox.information(self, APP_NAME, f"Nessun punto nel periodo scelto ({self.period.label()}).")
+            return False
+        self._sync_period_widgets()
+        self.result = res
+        pts = res.points
         self.stats = compute_stats(pts)
-        self.ts = [p.time.timestamp() for p in pts] if result.has_times else []
-        self.model.set_points(pts, self.stats.seg_kmh)
+        self.ts = [p.time.timestamp() for p in pts] if res.has_times else []
+        self._compute_stops()
         self.timeline.blockSignals(True)
         self.timeline.setRange(0, max(0, (len(pts) - 1) * SLIDER_RES))
         self.timeline.setValue(0)
         self.timeline.blockSignals(False)
         self.lbl_t0.setText(fmt_dt(pts[0].time) if pts[0].time else "1")
         self.lbl_t1.setText(fmt_dt(pts[-1].time) if pts[-1].time else str(len(pts)))
-        if not result.has_times:
+        if not res.has_times:
             self.mode.setCurrentIndex(0)
         self._set_enabled(True)
-        data = [{"lat": p.lat, "lon": p.lon, "t": fmt_dt(p.time)} for p in pts]
-        self.js(f"setTrack({json.dumps(data)})")
+        self._push_track()
         self._last_row = -1
-        self.seek(0)
-        name = os.path.basename(result.source)
+        self.seek(min(float(keep_pos), len(pts) - 1) if keep_pos is not None else 0)
+        name = os.path.basename(self.project_path or res.source)
         self.setWindowTitle(f"{name} — {WINDOW_TITLE}")
+        self.lbl_period.setText(f"{self.period.label()} · {len(pts)} punti di {len(self.full.points)}")
         msg = (f"{name}: {len(pts)} punti · {fmt_dist(self.stats.distance_m)} · "
-               f"durata {fmt_duration(self.stats.duration_s)} · lettura: {result.method}")
+               f"durata {fmt_duration(self.stats.duration_s)} · {len(self.stops)} soste · lettura: {res.method}")
         self.statusBar().showMessage(msg)
-        if result.warnings:
-            QMessageBox.information(self, APP_NAME, "File caricato con alcune note:\n\n• " +
-                                    "\n• ".join(result.warnings))
+        return True
+
+    def _stop_params(self):
+        return float(self.settings.value("stop_min", 5)), float(self.settings.value("stop_radius", 100))
+
+    def _compute_stops(self):
+        mins, radius = self._stop_params()
+        self.stops = find_stops(self.result.points, mins, radius) if self.result.has_times else []
+        self.model.set_points(self.result.points, self.stats.seg_kmh, self.stops)
+        self.stop_model.set_stops(self.stops)
+        self.tabs.setTabText(1, f"Soste ({len(self.stops)})")
+
+    def _push_track(self):
+        stop_of = {i: k for k, s in enumerate(self.stops) for i in range(s.first, s.last + 1)}
+        data = [{"lat": p.lat, "lon": p.lon, "t": fmt_dt(p.time), "s": stop_of.get(i, -1)}
+                for i, p in enumerate(self.result.points)]
+        stops = [{"lat": s.lat, "lon": s.lon, "first": s.first,
+                  "txt": f"Sosta {k + 1}: {fmt_minutes(s.minutes)}<br>{s.arrive:%d/%m/%Y %H:%M} – {s.leave:%H:%M}"}
+                 for k, s in enumerate(self.stops)]
+        self.js(f"setTrack({json.dumps(data)}, {json.dumps(stops)})")
+
+    def _on_day(self, idx):
+        if not self.full:
+            return
+        day = self.day_box.itemData(idx)
+        old = self.period
+        if day is None:
+            self.period = Period()
+        else:
+            seg = old.segment if old.day else "giornata"
+            self.period = Period.for_segment(day, seg) if seg else Period(day, old.start, old.end, "")
+        if not self._show_period():
+            self.period = old
+            self._sync_day_box()
+
+    def _sync_day_box(self):
+        self.day_box.blockSignals(True)
+        i = self.day_box.findData(self.period.day) if self.period.day else 0
+        self.day_box.setCurrentIndex(max(0, i))
+        self.day_box.blockSignals(False)
+        self._sync_period_widgets()
+
+    def shift_day(self, d):
+        if not self.full or self.day_box.count() < 2:
+            return
+        i = self.day_box.currentIndex()
+        j = min(self.day_box.count() - 1, max(1, i + d)) if i else (1 if d > 0 else self.day_box.count() - 1)
+        self.day_box.setCurrentIndex(j)
+
+    def set_segment(self, key):
+        if not self.full or not self.full.has_times:
+            return
+        old = self.period
+        day = old.day or self.day_box.itemData(1)
+        self.period = Period.for_segment(day, key)
+        if not self._show_period():
+            self.period = old
+        self._sync_day_box()
+
+    def _on_custom_time(self):
+        if not self.full or not self.full.has_times:
+            return
+        a, b = self.t_from.time(), self.t_to.time()
+        start = dtime(a.hour(), a.minute())
+        end = dtime(b.hour(), b.minute()) if (b.hour() or b.minute()) else None
+        old = self.period
+        if (start, end) == (old.start or dtime(0, 0), old.end):
+            return
+        if end and end <= start:
+            QMessageBox.information(self, APP_NAME, "L'ora di fine deve essere successiva all'ora di inizio.")
+            self._sync_period_widgets()
+            return
+        day = old.day or self.day_box.itemData(1)
+        self.period = Period(day, start, end, "")
+        if not self._show_period():
+            self.period = old
+        self._sync_day_box()
+
+    def ask_stop_settings(self):
+        mins, radius = self._stop_params()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Soste")
+        sp_min = QSpinBox()
+        sp_min.setRange(1, 600)
+        sp_min.setValue(int(mins))
+        sp_min.setSuffix(" min")
+        sp_rad = QSpinBox()
+        sp_rad.setRange(10, 2000)
+        sp_rad.setSingleStep(10)
+        sp_rad.setValue(int(radius))
+        sp_rad.setSuffix(" m")
+        form = QFormLayout()
+        form.addRow("Durata minima della sosta:", sp_min)
+        form.addRow("Distanza massima dal punto di arrivo:", sp_rad)
+        note = QLabel("Una sosta è una serie di punti consecutivi che restano entro la distanza indicata "
+                      "per almeno la durata minima. Le soste sono colorate di rosso sulla mappa e nell'elenco.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color:#64748b;")
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay = QVBoxLayout(dlg)
+        lay.addLayout(form)
+        lay.addWidget(note)
+        lay.addWidget(bb)
+        dlg.resize(420, 0)
+        if dlg.exec() == QDialog.Accepted:
+            self.settings.setValue("stop_min", sp_min.value())
+            self.settings.setValue("stop_radius", sp_rad.value())
+            if self.result:
+                pos = self.pos
+                self._compute_stops()
+                self._push_track()
+                self.seek(pos)
+
+    # ---------------------------------------------------------- salva analisi
+    def save_analysis(self):
+        if not self.full:
+            return
+        if self.project_path:
+            default = self.project_path
+        else:
+            stem = os.path.splitext(os.path.basename(self.full.source))[0]
+            default = os.path.join(self.settings.value("last_dir", ""), f"{stem}{PROJECT_EXT}")
+        path, _ = QFileDialog.getSaveFileName(self, "Salva analisi", default,
+                                              f"Analisi RouteRewind (*{PROJECT_EXT})")
+        if not path:
+            return
+        if not path.lower().endswith(PROJECT_EXT):
+            path += PROJECT_EXT
+        state = {"period": self.period.to_dict(), "pos": round(self.pos, 4), "mode": self.mode.currentIndex(),
+                 "speed": self.speed.value(), "follow": self.chk_follow.isChecked()}
+        try:
+            save_project(path, self.full, state)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Salvataggio non riuscito.\n\n{e}")
+            return
+        self.project_path = path
+        self.setWindowTitle(f"{os.path.basename(path)} — {WINDOW_TITLE}")
+        self.statusBar().showMessage(f"Analisi salvata in {path}", 8000)
 
     # --------------------------------------------------------- drag & drop
     def _accept_drag(self, e) -> bool:
@@ -662,7 +977,8 @@ class MainWindow(QMainWindow):
                                               "Pagina web (*.html)")
         if not path:
             return
-        save_report(self.result, path, start, carto_key=self.carto_key())
+        mins, rad = self._stop_params()
+        save_report(self.result, path, start, carto_key=self.carto_key(), stop_minutes=mins, stop_radius=rad)
         if QMessageBox.question(self, APP_NAME, "Report salvato. Vuoi aprirlo nel browser?") == QMessageBox.Yes:
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
@@ -678,7 +994,9 @@ class MainWindow(QMainWindow):
             return
         tmp = os.path.join(tempfile.gettempdir(), f"{APP_NAME}_report.html")
         with open(tmp, "w", encoding="utf-8") as f:
-            f.write(build_report_html(self.result, start, carto_key=self.carto_key()))
+            mins, rad = self._stop_params()
+            f.write(build_report_html(self.result, start, carto_key=self.carto_key(), stop_minutes=mins,
+                                      stop_radius=rad))
         # vista fuori schermo: serve a far disegnare la mappa prima della stampa
         self._pdf_view = QWebEngineView()
         self._pdf_view.setPage(QWebEnginePage(self.profile, self._pdf_view))

@@ -193,6 +193,9 @@ def build():
                    "le coordinate e la data e ora;",
                    "anima il percorso con velocità regolabile e permette di partire da qualsiasi momento della "
                    "cronologia;",
+                   "mostra un solo giorno o una fascia oraria (mattina, pomeriggio, sera, notte) con un clic;",
+                   "colora di rosso le soste più lunghe di 5 minuti e le elenca con orario e durata;",
+                   "salva l'analisi in un file che si riapre senza dover rileggere il file di partenza;",
                    "mostra la mappa stradale o satellitare e, con le mappe offline, funziona anche senza Internet;",
                    "salva il report in formato HTML o PDF."]),
           box("<b>Il programma non modifica mai i file aperti</b>: li legge soltanto. I dati restano sul computer; "
@@ -235,32 +238,36 @@ def build():
 
     # 3 ------------------------------------------------------------------------
     s += [P("3. La finestra principale", "h1"),
-          P("La finestra è divisa in tre zone: la mappa al centro, i comandi di riproduzione sotto la mappa e, a "
-            "destra, l'elenco dei punti in ordine cronologico."),
+          P("La finestra è divisa in tre zone: la mappa al centro, sotto la mappa la scelta del periodo e i comandi "
+            "di riproduzione, a destra l'elenco dei punti e delle soste."),
           figure("main_areas", "La finestra principale con un percorso caricato e le sue aree"),
           table(["N.", "Area", "A cosa serve"], [
-              ["1", "Menu e barra degli strumenti", "Apri, Report HTML, Report PDF, Mappe offline, Cronologia dei "
-               "punti (mostra o nasconde l'elenco a destra), Guida, Informazioni. Nei menu ci sono anche "
-               "Impostazioni e i comandi delle mappe offline."],
+              ["1", "Menu e barra degli strumenti", "Apri, Salva analisi, Report HTML, Report PDF, Mappe offline, "
+               "Cronologia dei punti (mostra o nasconde l'elenco a destra), Guida, Informazioni. Nei menu ci sono "
+               "anche Impostazioni, i comandi delle mappe offline e quelli per cambiare giorno."],
               ["2", "Mappa", "Percorso tratteggiato grigio, parte già percorsa in blu, segnaposto rosso, partenza "
-               "verde e arrivo rosso. Rotellina del mouse per lo zoom, trascinamento per spostarsi; il pulsante in "
-               "alto a destra cambia il tipo di mappa."],
-              ["3", "Riproduzione", "Torna all'inizio, Avvia/Pausa, Ferma (torna all'inizio), Vai alla fine."],
-              ["4", "Cursore della cronologia", "Trascinandolo si sceglie il momento da cui partire. Ai lati sono "
-               "indicate data e ora del primo e dell'ultimo punto."],
-              ["5", "Modalità e velocità", "Come scorre l'animazione e quanto velocemente (capitolo 6)."],
+               "verde e arrivo blu scuro. Le soste sono in rosso, con il numero. Rotellina del mouse per lo zoom, "
+               "trascinamento per spostarsi; il pulsante in alto a destra cambia il tipo di mappa."],
+              ["3", "Periodo", "Giorno da visualizzare, pulsanti delle fasce orarie e orario personalizzato "
+               "(capitolo 6)."],
+              ["4", "Riproduzione e cursore", "Torna all'inizio, Avvia/Pausa, Ferma, Vai alla fine. Il cursore "
+               "sceglie il momento da cui partire; ai lati ci sono data e ora del primo e dell'ultimo punto."],
+              ["5", "Modalità e velocità", "Come scorre l'animazione e quanto velocemente (capitolo 8)."],
               ["6", "Segui il segnaposto / Vedi tutto", "Mantiene il segnaposto nell'inquadratura durante "
                "l'animazione; Vedi tutto riporta la mappa sull'intero percorso."],
               ["7", "Riga informazioni", "Punto corrente, data e ora, coordinate e distanza percorsa fino a quel "
                "momento sul totale."],
-              ["8", "Cronologia dei punti", "Numero, data e ora, latitudine, longitudine e velocità dal punto "
-               "precedente. Un clic su una riga porta il segnaposto su quel punto."],
-              ["9", "Barra di stato", "Nome del file, numero di punti, distanza, durata e metodo di lettura usato."],
+              ["8", "Punti e Soste", "Scheda Punti: numero, data e ora, coordinate e velocità dal punto precedente; "
+               "le righe delle soste sono rosa. Scheda Soste: elenco delle soste (capitolo 7). Un clic su una riga "
+               "porta il segnaposto lì."],
+              ["9", "Barra di stato", "Nome del file, numero di punti, distanza, durata, numero di soste e metodo di "
+               "lettura usato."],
           ], [0.06, 0.27, 0.67])]
 
     # 4 ------------------------------------------------------------------------
     s += [KeepTogether([P("4. Aprire un file", "h1"),
-          steps(["Premere <b>Apri</b> (o Ctrl+O) e scegliere il file, oppure trascinarlo nella finestra.",
+          steps(["Premere <b>Apri</b> (o Ctrl+O) e scegliere il file, oppure trascinarlo nella finestra. Allo "
+                 "stesso modo si riapre un'analisi salvata (file .rrw, capitolo 12).",
                  "Attendere la lettura: con PDF di molte pagine compare l'avanzamento pagina per pagina.",
                  "Il percorso viene disegnato e la mappa si adatta per mostrarlo tutto. Nella barra di stato si "
                  "leggono numero di punti, distanza, durata e il modo in cui il file è stato letto.",
@@ -313,7 +320,47 @@ def build():
                    "i punti ripetuti (stesse coordinate e stessa ora) vengono contati una sola volta."])]
 
     # 6 ------------------------------------------------------------------------
-    s += [KeepTogether([P("6. Riprodurre il percorso", "h1"),
+    # 6 ------------------------------------------------------------------------
+    s += [P("6. Scegliere il periodo da visualizzare", "h1"),
+          P("Quando il file copre più giorni, la mappa può mostrare un giorno alla volta: compaiono solo la linea e "
+            "i punti di quel giorno, e animazione, elenco, soste e report si riferiscono soltanto a quelli. La barra "
+            "<b>Periodo</b> si trova subito sotto la mappa."),
+          steps(["Scegliere il giorno dall'elenco <b>Periodo</b>. La prima voce, <b>Tutti i giorni</b>, mostra "
+                 "l'intero file.",
+                 "Per restringere a una parte della giornata premere uno dei pulsanti delle fasce orarie.",
+                 "Per un orario diverso scrivere l'ora di inizio in <b>dalle</b> e quella di fine in <b>alle</b>, poi "
+                 "premere Invio. Con <b>alle</b> a 00:00 il periodo arriva fino a mezzanotte.",
+                 "A destra si legge il periodo scelto e quanti punti contiene, sul totale del file."]),
+          figure("period", "Secondo giorno del file di esempio, fascia del mattino: restano visibili solo la linea "
+                 "e le soste di quella mattina"),
+          table(["Pulsante", "Orario", "Tasto rapido"], [
+              ["Intera giornata", "00:00 – 24:00", "Alt+G"], ["Notte", "00:00 – 06:00", "Alt+N"],
+              ["Mattina", "06:00 – 12:00", "Alt+M"], ["Pomeriggio", "12:00 – 18:00", "Alt+P"],
+              ["Sera", "18:00 – 24:00", "Alt+S"], ["Tutti i giorni", "intero file", "Alt+T"],
+              ["Giorno precedente / successivo", "stessa fascia oraria", "PagSu / PagGiù"],
+          ], [0.4, 0.3, 0.3]),
+          P("Cambiando giorno la fascia oraria scelta resta la stessa: con <b>Sera</b> attiva, PagGiù mostra la sera "
+            "del giorno dopo. Se nel periodo scelto non ci sono punti il programma lo segnala e lascia la "
+            "visualizzazione com'era. I pulsanti sono disattivati quando il file non ha date e ore.")]
+
+    # 7 ------------------------------------------------------------------------
+    s += [P("7. Le soste", "h1"),
+          P("RouteRewind riconosce da solo le soste: una serie di punti consecutivi che restano entro 100 metri dal "
+            "punto di arrivo per almeno 5 minuti. Sulla mappa ogni sosta ha un segnaposto rosso numerato e i suoi "
+            "punti sono rossi; passando con il mouse sul segnaposto compaiono durata, arrivo e partenza. Nella "
+            "scheda <b>Punti</b> le righe delle soste sono rosa."),
+          P("La scheda <b>Soste</b>, accanto a Punti, le elenca con arrivo, partenza, durata e posizione. Un clic su "
+            "una sosta, nell'elenco o sulla mappa, porta il segnaposto al momento dell'arrivo."),
+          figure("stops_tab", "Elenco delle soste del periodo visualizzato", W * 0.7),
+          P("Durata minima e distanza si cambiano da <b>Impostazioni › Soste…</b>: ad esempio 15 minuti per vedere "
+            "solo le fermate lunghe, oppure 300 metri per dati poco precisi come quelli delle celle telefoniche. Le "
+            "impostazioni valgono anche per il report."),
+          box("La durata è misurata fra il primo e l'ultimo punto registrati nello stesso luogo. Se il dispositivo "
+              "registra una posizione ogni 10 minuti, una sosta di 45 minuti può risultare di 40. Un unico punto "
+              "seguito da un lungo intervallo non è considerato sosta, perché non si sa quando il dispositivo è "
+              "ripartito.")]
+
+    s += [KeepTogether([P("8. Riprodurre il percorso", "h1"),
           steps(["Scegliere la <b>Modalità</b> e regolare la <b>Velocità</b> con il cursore accanto.",
                  "Per partire da un momento preciso trascinare il cursore della cronologia, fare clic su un punto "
                  "della mappa oppure su una riga dell'elenco a destra.",
@@ -333,12 +380,15 @@ def build():
             "disattivandolo si può tenere ferma un'inquadratura scelta a mano."),
           table(["Tasto", "Azione"], [
               ["Barra spaziatrice", "Avvia / Pausa"], ["Freccia destra / sinistra", "Punto successivo / precedente"],
-              ["Home", "Torna all'inizio"], ["Ctrl+O", "Apri un file"], ["Ctrl+R / Ctrl+P", "Report HTML / Report PDF"],
+              ["Home", "Torna all'inizio"], ["Ctrl+O", "Apri un file o un'analisi"], ["Ctrl+S", "Salva analisi"],
+              ["Alt+G, N, M, P, S", "Intera giornata, notte, mattina, pomeriggio, sera"],
+              ["Alt+T", "Tutti i giorni"], ["PagSu / PagGiù", "Giorno precedente / successivo"],
+              ["Ctrl+R / Ctrl+P", "Report HTML / Report PDF"],
               ["F1", "Apre questa guida"], ["Ctrl+Q", "Esci"],
           ], [0.35, 0.65], "Tasti rapidi")]
 
     # 7 ------------------------------------------------------------------------
-    s += [P("7. Le mappe", "h1"),
+    s += [P("9. Le mappe", "h1"),
           P("Il pulsante con i livelli, in alto a destra sulla mappa, permette di scegliere lo sfondo. Le mappe "
             "online richiedono la connessione a Internet."),
           figure("layers", "Scelta del tipo di mappa", W * 0.8),
@@ -347,7 +397,7 @@ def build():
                "all'apertura."],
               ["Chiara (online)", "Come la stradale ma con colori tenui, che fanno risaltare il percorso."],
               ["Satellite (online)", "Immagini satellitari (Esri)."],
-              ["Offline · nome", "Mappe salvate sul computer, utilizzabili senza Internet (capitolo 8)."],
+              ["Offline · nome", "Mappe salvate sul computer, utilizzabili senza Internet (capitolo 10)."],
           ], [0.28, 0.72]),
           box("Le mappe stradale e chiara usano una chiave di accesso gratuita, già inserita nel programma. Se un "
               "giorno la mappa mostrasse la scritta <b>API KEY REQUIRED</b>, si può inserire una chiave nuova da "
@@ -355,7 +405,7 @@ def build():
               f"{code('carto.com/basemaps/apikey')}. Lasciando il campo vuoto resta disponibile la vista satellite.")]
 
     # 8 ------------------------------------------------------------------------
-    s += [P("8. Mappe offline", "h1"),
+    s += [P("10. Mappe offline", "h1"),
           P("Una mappa offline è un file salvato sul computer con la mappa stradale di una certa zona. RouteRewind "
             "la usa in automatico quando manca la connessione, e la si può scegliere in qualsiasi momento dal "
             "pulsante dei livelli. La vista satellite non è disponibile offline."),
@@ -386,9 +436,10 @@ def build():
             "conserva le mappe già viste online (fino a 512 MB), che restano visibili anche senza rete.")]
 
     # 9 ------------------------------------------------------------------------
-    s += [P("9. Il report", "h1"),
-          P("Il report riassume il percorso in una pagina con mappa, dati principali e cronologia completa dei "
-            "punti."),
+    s += [P("11. Il report", "h1"),
+          P("Il report riassume il periodo visualizzato in una pagina con mappa, dati principali, soste e "
+            "cronologia completa dei punti. Per un report di un solo giorno o di una fascia oraria basta sceglierli "
+            "prima nella barra Periodo."),
           steps(["Premere <b>Report HTML</b> (Ctrl+R) oppure <b>Report PDF</b> (Ctrl+P).",
                  "Se il segnaposto non è all'inizio, il programma chiede se includere l'intero percorso o solo la "
                  "parte dal punto attuale alla fine.",
@@ -401,15 +452,26 @@ def build():
           ], [0.18, 0.82]),
           P("Il report contiene:"),
           bullets(["file di origine, metodo di lettura, data di creazione e versione del programma;",
-                   "numero di punti, inizio, fine, durata, distanza, velocità media e massima fra due punti;",
+                   "il periodo scelto, se diverso dall'intero file;",
+                   "numero di punti, inizio, fine, durata, distanza, velocità media e massima fra due punti, numero "
+                   "di soste;",
                    "la mappa del percorso con colori dal blu (partenza) al rosso (arrivo);",
                    "gli eventuali avvisi della lettura;",
+                   "l'elenco delle soste con arrivo, partenza, durata e posizione, segnate in rosso anche sulla "
+                   "mappa;",
                    "la tabella di tutti i punti con data e ora, coordinate, distanza dal precedente, distanza "
                    "progressiva, velocità e un collegamento per aprire il punto in Google Maps."]),
           figure("report", "Esempio di report in formato HTML", W * 0.85)]
 
     # 10 -----------------------------------------------------------------------
     faq = [
+        ("Una sosta che conosco non viene segnata.",
+         "Controllare in Impostazioni › Soste… durata minima e distanza: con posizioni poco precise conviene "
+         "aumentare la distanza. Se il file registra un solo punto nel luogo della sosta, la durata non si può "
+         "calcolare (capitolo 7)."),
+        ("Scegliendo una fascia oraria compare «Nessun punto nel periodo scelto».",
+         "In quella fascia il file non ha posizioni. Scegliere un'altra fascia, un altro giorno oppure "
+         "Intera giornata."),
         ("Il programma non si avvia.",
          "Nella versione portatile, verificare che RouteRewind.exe si trovi ancora insieme alla cartella "
          "<b>_internal</b>. Nella versione del Microsoft Store, ripristinarla da Impostazioni › App › App installate › "
@@ -417,10 +479,10 @@ def build():
          "reinstallarla."),
         ("La mappa resta grigia.",
          "Manca la connessione a Internet o un firewall blocca i server delle mappe. Si può usare una mappa offline "
-         "salvata in precedenza (capitolo 8)."),
+         "salvata in precedenza (capitolo 10)."),
         ("Sulla mappa compare la scritta «API KEY REQUIRED».",
          "La chiave della mappa stradale non è più valida: inserirne una nuova da Impostazioni › Chiave mappe "
-         "online (capitolo 7). La vista satellite funziona comunque."),
+         "online (capitolo 9). La vista satellite funziona comunque."),
         ("Il programma dice «Nessuna coordinata trovata nel file».",
          "Se è un PDF, controllare che il testo sia selezionabile: le scansioni vanno prima passate all'OCR. Negli "
          "altri casi verificare che le coordinate abbiano i decimali (ad esempio 40,7835 e non 40)."),
@@ -446,11 +508,29 @@ def build():
          "Nella versione portatile il file Guida_RouteRewind.pdf deve trovarsi nella stessa cartella di "
          "RouteRewind.exe."),
     ]
-    s += [P("10. Domande frequenti", "h1")]
-    for q, a in faq:
-        s += [KeepTogether([P(q, "faq"), P(a)])]
-    s += [Spacer(1, 6), P("Per segnalazioni e suggerimenti: " + code("giovanni.ciccarese84@gmail.com") +
-                          " oppure le segnalazioni (Issues) del progetto su GitHub.")]
+    s += [P("12. Salvare e riaprire l'analisi", "h1"),
+          P("<b>Salva analisi</b> (Ctrl+S) crea un file con estensione <b>.rrw</b> che contiene tutti i punti letti "
+            "dal file di partenza, il periodo scelto, la posizione del segnaposto, la modalità e la velocità "
+            "dell'animazione. Riaprendolo si ritrova tutto com'era, anche se il file originale è stato spostato o "
+            "cancellato, e senza attendere una nuova lettura."),
+          steps(["Premere <b>Salva analisi</b> e scegliere nome e cartella. Il nome proposto è quello del file "
+                 "aperto.",
+                 "Per riaprirla: <b>Apri</b>, trascinamento nella finestra oppure doppio clic sul file .rrw (con la "
+                 "versione del Microsoft Store).",
+                 "Dopo una modifica, ad esempio un altro periodo, premere di nuovo Salva analisi: viene proposto lo "
+                 "stesso file, che si può sovrascrivere."]),
+          box("Il file .rrw contiene le posizioni in chiaro: va trattato con la stessa riservatezza del file da cui "
+              "sono state ricavate. Le impostazioni delle soste non sono salvate nell'analisi, ma nel programma.")]
+
+    contact = P("Per segnalazioni e suggerimenti: " + code("giovanni.ciccarese84@gmail.com") +
+                " oppure le segnalazioni (Issues) del progetto su GitHub.")
+    for k, (q, a) in enumerate(faq):
+        block = [P(q, "faq"), P(a)]
+        if k == 0:
+            block = [P("13. Domande frequenti", "h1")] + block
+        if k == len(faq) - 1:
+            block += [Spacer(1, 6), contact]
+        s += [KeepTogether(block)]
     doc.build(s)
     print("Creato", OUT)
 

@@ -5,7 +5,7 @@
          IgnorableNamespaces="uap rescap">
   <Identity Name="CICCARESEGiovanni.RouteRewind"
             Publisher="CN=E9C25802-DEC0-43B0-BFF6-582461D661F8"
-            Version="1.0.2.0"
+            Version="1.1.0.0"
             ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>RouteRewind</DisplayName>
@@ -42,6 +42,14 @@
               <uap:FileType>.kmz</uap:FileType>
               <uap:FileType>.geojson</uap:FileType>
               <uap:FileType>.nmea</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="routerewindanalysis">
+            <uap:DisplayName>Analisi RouteRewind</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.rrw</uap:FileType>
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>
